@@ -1,68 +1,69 @@
-# Google One 套餐注入器
+# Google One BillingClient Frida Kit (MuMu 12 / 15)
 
-在已 root 的 Android 设备上注入 Google One，按套餐弹出 Play 收银台。  
-**不会自动点订阅**，确认页留给你自己点。
+Injects a local Frida script into **Google One** (`com.google.android.apps.subscriptions.red`) on a rooted x86_64 Android emulator (MuMu Player 12 / 15) and invokes `BillingClient` (`queryProductDetailsAsync` + `launchBillingFlow`) to open the Google Play Store checkout sheet for a chosen plan.
 
-你只需要准备：**Root + 已登录 Google + 已安装 Google One**。  
-`frida-server`、`module_521.apk`、adb 连接由 `main.py` 自动补齐。
+**Does not auto-click Subscribe** — the Play Store confirmation sheet stays on-screen for manual review.
 
-## 运行
+## Requirements
+
+- **Windows 10/11** with **Python 3.10+**
+- **MuMu Player 12 or 15** (`x86_64`, Android 12 or 15)
+- **Rooted ADB** (`root_permission=true` in MuMu — handled automatically by `setup_and_run.ps1`)
+- Inside MuMu: signed into **Google Play Store** with a secondary Google account + **Google One** installed
+
+## Quick Start
+
+1. Download `Gemini_MuMu_Kit.zip` from [Releases](https://github.com/BBRenxo/g1-mumu-kit/releases/tag/v1.0.0) (or clone this repo).
+2. Run the bootstrapper in PowerShell:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\setup_and_run.ps1
+   ```
+   This installs `frida` / `frida-tools`, locates MuMu (or offers `winget install Netease.MuMuPlayer`), enables `root_permission=true`, restarts VM `0` if needed, connects `adb root`, and launches `main.py`.
+
+## Direct CLI Usage
 
 ```powershell
 python -m pip install -r requirements.txt
-python main.py
+python main.py                  # Interactive plan menu
+python main.py --plan pro_6m    # Pro 5TB (6-month free trial)
+python main.py --plan pro_12m   # Pro 5TB (12-month free trial)
+python main.py --renew --plan pro_6m   # Stack onto an existing subscription (ReplacementMode = 5)
+python main.py --serial emulator-5554  # Target a specific ADB serial
 ```
 
-```text
-python main.py --plan helium_1m          # 直接新购
-python main.py --renew --plan pro_6m     # 续费叠加
-python main.py --serial emulator-5560    # 指定设备（一般不用）
-```
+## Menu Controls
 
-## 菜单
+Plans are grouped by **Plus / Pro / Ultra 5x / Ultra 20x** from `PLANS` in `frida.js`:
 
-套餐按 **Plus / Pro / Ultra 5x / Ultra 20x** 分组，列表来自 `frida.js` 的 `PLANS`。
+| Input | Action |
+|-------|--------|
+| Number or plan ID | Launch Play Store checkout sheet for that plan |
+| `s` | Toggle renewal stacking (`STACK=true` / `ReplacementMode=5`) |
+| `a` | Attach YouTube Premium add-on |
+| `e` | Re-run environment check |
+| `g` | Force-stop, relaunch, and re-attach Google One |
+| `q` | Quit |
 
-| 输入 | 作用 |
-|------|------|
-| 编号或套餐名 | 下单，弹出收银台 |
-| `s` | 切换续费叠加（`STACK`） |
-| `a` | 附加 YouTube 套餐 |
-| `e` | 再跑一遍环境检测 |
-| `g` | 重启 Google One 并重新注入 |
-| `q` | 退出 |
+## Plan Notes
 
-## 新购和续费
+- **Free (`$0`) Extended Free Trials (`eft`):**
+  - **Pro 5 TB:** `pro_12m` (12 mo free), `pro_6m` (6 mo free), `pro_6m_2`, `pro_6m_ss`, `pro_play_3m` (3 mo free)
+  - **Plus 2 TB / 400 GB:** `plus_6m`, `plus_3m`, `plus_2tb_6m`, `helium_12m`, `helium_6m`, `helium_3m`, `helium_1m`
+- **Ultra (`20 TB` / `30 TB`):**
+  - The `.acq` intro-price Ultra SKUs (`g1.20tb.*.acq`, `g1.ai.ultra.*.acq`) are server-side gated/retired on many accounts (`n=0` / `no_offer`).
+  - `ultra_20tb_play` (`g1.play.20tb`) and `ultra_20tb` (`g1.20tb`) are live base SKUs (`$99.99/mo`, no `$0` trial offer attached on Play Store).
 
-`frida.js`：
+## Files
 
-```js
-var STACK = false; // 新购
-var STACK = true;  // 续费：叠到现有 Google One 订阅上（ReplacementMode = 5）
-```
+| File | Purpose |
+|------|---------|
+| `main.py` | Host controller: ADB discovery, MuMu `adb root` support, `frida-server` staging, menu, and injection |
+| `frida.js` | Frida agent: `PLANS` table and `BillingClient` hooks |
+| `module_b64.py` | Base64-encoded `module_521.apk` (`BillingClient 5.2.1` DEX) |
+| `setup_and_run.ps1` | Windows PowerShell setup & launcher |
+| `README_FOR_AI.md` | Detailed architecture & AI assistant handoff guide |
+| `requirements.txt` | Python dependencies (`frida`, `frida-tools`) |
 
-默认新购。菜单按 `s`，或命令行加 `--renew`。续费要求当前账号已经有一笔可叠加的订阅。
-
-## 脚本会自动做的事
-
-1. 查找 adb（PATH / Android SDK / MuMu 安装目录）
-2. 没有设备时重启 adb，并尝试连接 MuMu / 雷电 / 夜神常用端口
-3. 多设备去重，优先选已 root、已装 Google One、已登录的那台
-4. 本机没有 Frida 则 `pip install frida-tools`
-5. 缺少 `/data/local/tmp/module_521.apk` 时从 `module_b64.py` 解开并 push
-6. 设备 `frida-server` 缺失或版本和本机不一致时，从 `assets/` 或 GitHub 补齐并启动
-
-## 文件
-
-| 文件 | 说明 |
-|------|------|
-| `main.py` | 入口：环境、菜单、注入 |
-| `frida.js` | Frida 插件，含套餐表和 BillingClient 逻辑 |
-| `module_b64.py` | BillingClient 5.2.1 dex |
-| `requirements.txt` | Python 依赖 |
-| `assets/` | 缓存的 `frida-server` |
-
-设备路径：
-
+Device paths used at runtime:
 - `/data/local/tmp/module_521.apk`
 - `/data/local/tmp/frida-server`
